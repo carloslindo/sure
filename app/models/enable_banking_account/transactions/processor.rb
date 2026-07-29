@@ -67,7 +67,15 @@ class EnableBankingAccount::Transactions::Processor
                                     .compact
                                     .to_set
 
-      manually_merged_ids | auto_claimed_ids
+      suppressions = enable_banking_account.current_account
+                                               .provider_transaction_suppressions
+                                               .where(source: "enable_banking")
+      suppressed_ids = suppressions.pluck(:external_id).to_set
+      @suppressed_content_fingerprints = suppressions.where.not(content_fingerprint: nil)
+                                                       .pluck(:content_fingerprint)
+                                                       .to_set
+
+      manually_merged_ids | auto_claimed_ids | suppressed_ids
     else
       Set.new
     end
@@ -75,18 +83,20 @@ class EnableBankingAccount::Transactions::Processor
     enable_banking_account.raw_transactions_payload.each_with_index do |transaction_data, index|
       begin
         ext_id = EnableBankingEntry::Processor.compute_external_id(transaction_data)
+        entry_processor = EnableBankingEntry::Processor.new(
+          transaction_data,
+          enable_banking_account: enable_banking_account,
+          import_adapter: shared_adapter
+        )
+        content_suppressed = @suppressed_content_fingerprints&.include?(entry_processor.suppression_fingerprint)
 
-        if ext_id && excluded_ids.include?(ext_id)
-          Rails.logger.info("EnableBankingAccount::Transactions::Processor - Skipping re-import of manually merged pending transaction: #{ext_id}")
+        if (ext_id && excluded_ids.include?(ext_id)) || content_suppressed
+          Rails.logger.info("EnableBankingAccount::Transactions::Processor - Skipping suppressed transaction: #{ext_id}")
           skipped_count += 1
           next
         end
 
-        result = EnableBankingEntry::Processor.new(
-          transaction_data,
-          enable_banking_account: enable_banking_account,
-          import_adapter: shared_adapter
-        ).process
+        result = entry_processor.process
 
         if result.nil?
           failed_count += 1

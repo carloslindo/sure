@@ -181,7 +181,7 @@ class Api::V1::TransactionsController < Api::V1::BaseController
       return
     end
 
-    @entry.destroy!
+    @entry.suppress_and_destroy!
     @entry.sync_account_later
 
     render json: {

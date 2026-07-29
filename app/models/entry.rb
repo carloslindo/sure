@@ -89,6 +89,30 @@ class Entry < ApplicationRecord
     joins(:account).where(accounts: { family_id: family.id })
   end
 
+  # Provider transactions are authoritative and would normally be recreated on
+  # the next sync. Remember an explicit user deletion so Enable Banking can
+  # honor it without treating similar-looking transactions as duplicates.
+  def suppress_and_destroy!
+    self.class.transaction do
+      if source == "enable_banking" && external_id.present?
+        suppression = account.provider_transaction_suppressions.find_or_initialize_by(
+          source: source,
+          external_id: external_id
+        )
+        suppression.content_fingerprint ||= EnableBankingEntry::Processor.suppression_fingerprint(
+          date: date,
+          amount: amount,
+          currency: currency,
+          name: name,
+          notes: notes
+        )
+        suppression.save!
+      end
+
+      destroy!
+    end
+  end
+
   # Uncategorized, non-transfer transaction entries on draft or active accounts.
   # Caller is responsible for scoping to accessible entries before applying this scope.
   scope :uncategorized_transactions, -> {

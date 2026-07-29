@@ -73,6 +73,23 @@ class EnableBankingAccount::Transactions::ProcessorTest < ActiveSupport::TestCas
     end
   end
 
+  test "does not re-import deleted transaction when the bank changes its external_id" do
+    original_transaction = raw_pending_transaction(transaction_id: "ORIGINAL_ID")
+    @enable_banking_account.update!(raw_transactions_payload: [ original_transaction ])
+    EnableBankingAccount::Transactions::Processor.new(@enable_banking_account).process
+
+    imported_entry = @account.entries.find_by!(external_id: "enable_banking_ORIGINAL_ID")
+    imported_entry.suppress_and_destroy!
+
+    changed_id_transaction = original_transaction.merge(transaction_id: "CHANGED_ID")
+    @enable_banking_account.update!(raw_transactions_payload: [ changed_id_transaction ])
+
+    assert_no_difference "@account.entries.count" do
+      result = EnableBankingAccount::Transactions::Processor.new(@enable_banking_account).process
+      assert_equal 1, result[:skipped]
+    end
+  end
+
   test "imports a pending transaction that has NOT been merged" do
     @enable_banking_account.update!(
       raw_transactions_payload: [

@@ -1,4 +1,5 @@
 require "digest/md5"
+require "digest/sha2"
 
 class EnableBankingEntry::Processor
   include CurrencyNormalizable
@@ -32,6 +33,15 @@ class EnableBankingEntry::Processor
     return nil if content.gsub("\x1F", "").blank?
 
     "enable_banking_content_#{Digest::MD5.hexdigest(content)}"
+  end
+
+  def self.suppression_fingerprint(date:, amount:, currency:, name:, notes:)
+    normalized_amount = BigDecimal(amount.to_s).to_s("F")
+    content = [ date, normalized_amount, currency, name, notes ]
+      .map { |value| value.to_s.strip }
+      .join("")
+
+    Digest::SHA256.hexdigest(content)
   end
 
   def initialize(enable_banking_transaction, enable_banking_account:, import_adapter: nil)
@@ -73,6 +83,16 @@ class EnableBankingEntry::Processor
       Rails.logger.error e.backtrace.join("\n")
       raise StandardError.new("Unexpected error importing transaction: #{e.message}")
     end
+  end
+
+  def suppression_fingerprint
+    self.class.suppression_fingerprint(
+      date: date,
+      amount: amount,
+      currency: currency,
+      name: name,
+      notes: notes
+    )
   end
 
   private
