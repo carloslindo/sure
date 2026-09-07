@@ -1,4 +1,4 @@
-class CreateProviderTransactionSuppressions < ActiveRecord::Migration[7.2]
+class CreateProviderTransactionSuppressions < ActiveRecord::Migration[8.1]
   def change
     create_table :provider_transaction_suppressions, id: :uuid do |t|
       t.references :account, null: false, foreign_key: { on_delete: :cascade }, type: :uuid
